@@ -26,7 +26,6 @@ from django.views.generic import TemplateView
 urlpatterns = [
     path("", include("trail_status.urls")),
     path(os.environ.get("DJANGO_ADMIN_PATH", "admin/"), admin.site.urls),
-    path("scheduler/", include("scheduler.urls")),
     # このサイトについて
     path("about/", TemplateView.as_view(template_name="about.html"), name="about"),
     # サイトポリシー

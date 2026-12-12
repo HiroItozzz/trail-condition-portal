@@ -1,19 +1,25 @@
 from __future__ import annotations
 
+import logging
 import typing
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..models import AreaName, StatusType
+from .url_utils import sanitize_http_url
 
 if typing.TYPE_CHECKING:
     from .llm_client import LlmConfig
     from .llm_stats import LlmStats
     from .prompt_utils import PromptFile
 
+
+logger = logging.getLogger(__name__)
+
+REFERENCE_URL_MAX_LENGTH = 500  # TrailCondition.reference_url の max_length と合わせる
 
 area_help_text = " / ".join([f"{label}:{name}" for name, label in AreaName.choices])
 
@@ -65,8 +71,28 @@ class ConditionSchemaAi(BaseModel):
         max_length=20,
         description=f"最も該当する山域を選択。日本語漢字対応表：{area_help_text}",
     )  # 例: 奥多摩
-    reference_url: str = Field(default="", max_length=500, description="補足URL / pdf等参照先URLがあれば記述")
+    reference_url: str = Field(
+        default="", max_length=REFERENCE_URL_MAX_LENGTH, description="補足URL / pdf等参照先URLがあれば記述"
+    )
     comment: str = Field(default="", description="備考欄 / 状況詳細説明から漏れる情報があれば自由記述")
+
+    @field_validator("reference_url", mode="before")
+    @classmethod
+    def sanitize_reference_url(cls, v: object) -> object:
+        """LLM出力のURLは信頼しない。http/https以外（javascript:等）や長すぎる値は空文字にする。
+
+        例外は投げない（1件の不正URLで応答全体が不合格になりリトライされるのを避ける）。
+        max_length制約より前に実行する必要があるため mode="before"。
+        文字列以外はそのまま返し、型エラーはpydanticに任せる。
+        """
+        if not isinstance(v, str):
+            return v
+        sanitized = sanitize_http_url(v)
+        if len(sanitized) > REFERENCE_URL_MAX_LENGTH:
+            sanitized = ""
+        if v.strip() and not sanitized:
+            logger.warning("reference_urlを破棄しました（http/https以外・不正・長すぎる）: %r", v[:100])
+        return sanitized
 
 
 class ConditionSchemaAiList(BaseModel):

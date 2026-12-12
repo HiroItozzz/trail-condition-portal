@@ -2,14 +2,16 @@ import asyncio
 import html
 import logging
 import re
-from datetime import datetime
-from datetime import timezone as dt_timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 import feedparser
 from feedparser import FeedParserDict
 from httpx2 import AsyncClient, HTTPStatusError
 from pydantic import BaseModel, Field, model_validator
+
+from .url_utils import sanitize_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,7 @@ class BlogFeedSchema(BaseModel):
 
 
 class BlogFetcher:
-    headers = {
+    headers: ClassVar[dict[str, str]] = {
         "User-Agent": "trail-condition-portal/1.0 (trail-info.jp; +https://github.com/HiroItozzz/trail-condition-portal)"
     }
 
@@ -67,10 +69,10 @@ class BlogFetcher:
             return response.text
         except HTTPStatusError as e:
             logger.error(f"HTTP error occurred: {e.response.status_code} for {self.url}")
-            raise e
-        except Exception as e:
+            raise
+        except Exception:
             logger.exception(f"Unexpected error fetching {self.url}")
-            raise e
+            raise
 
     @staticmethod
     def _parse_feed(xml: str) -> list[BlogFeedSchema]:
@@ -85,12 +87,16 @@ class BlogFetcher:
         data: FeedParserDict = feedparser.parse(xml)
         feed_list = []
         for entry in data.entries:
+            url = sanitize_http_url(entry.link)
+            if not url:
+                logger.warning("http/https以外のリンクを持つ記事をスキップしました: %r", str(entry.link)[:100])
+                continue
             feed_list.append(
                 BlogFeedSchema(
                     title=entry.title,
                     summary=entry.summary,
-                    published_at=datetime(*entry.published_parsed[:6], tzinfo=dt_timezone.utc),
-                    url=entry.link,
+                    published_at=datetime(*entry.published_parsed[:6], tzinfo=UTC),
+                    url=url,
                 )
             )
         return feed_list
