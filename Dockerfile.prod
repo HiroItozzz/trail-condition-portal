@@ -17,6 +17,8 @@ ENV PYTHONUNBUFFERED=1
 ENV UV_COMPILE_BYTECODE=1
 # 実行時の uv run で環境を同期しない（依存はビルド時に入れ終わっている。同期すると起動のたびにバイトコードを作り直す）
 ENV UV_NO_SYNC=1
+# イメージのPythonが条件に合わないとき、uvが別のPythonを勝手にダウンロードしない（失敗して気づけるようにする）
+ENV UV_PYTHON_DOWNLOADS=never
 WORKDIR /code
 COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock* ./

@@ -10,6 +10,8 @@ COPY pyproject.toml uv.lock* ./
 
 # システム環境に直接インストール
 ENV UV_PROJECT_ENVIRONMENT=/usr/local
+# イメージのPythonが条件に合わないとき、uvが別のPythonを勝手にダウンロードしない
+ENV UV_PYTHON_DOWNLOADS=never
 
 RUN apt-get update && \
     apt-get install -y postgresql-client && \
