@@ -11,6 +11,8 @@ from feedparser import FeedParserDict
 from httpx2 import AsyncClient, HTTPStatusError
 from pydantic import BaseModel, Field, model_validator
 
+from .url_utils import sanitize_http_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -85,12 +87,16 @@ class BlogFetcher:
         data: FeedParserDict = feedparser.parse(xml)
         feed_list = []
         for entry in data.entries:
+            url = sanitize_http_url(entry.link)
+            if not url:
+                logger.warning("http/https以外のリンクを持つ記事をスキップしました: %r", str(entry.link)[:100])
+                continue
             feed_list.append(
                 BlogFeedSchema(
                     title=entry.title,
                     summary=entry.summary,
                     published_at=datetime(*entry.published_parsed[:6], tzinfo=dt_timezone.utc),
-                    url=entry.link,
+                    url=url,
                 )
             )
         return feed_list
