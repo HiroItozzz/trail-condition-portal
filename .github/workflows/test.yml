@@ -37,20 +37,28 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check changed Python files
+        id: changed-python
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" -- '*.py' ':(exclude)*/migrations/*' > "$RUNNER_TEMP/changed"
+          if [ -s "$RUNNER_TEMP/changed" ]; then
+            echo "has_python=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "変更した .py はありません"
+            echo "has_python=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up uv
+        if: steps.changed-python.outputs.has_python == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.13"
 
       - name: Ruff
-        env:
-          BASE_REF: ${{ github.base_ref }}
+        if: steps.changed-python.outputs.has_python == 'true'
         run: |
-          git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" -- '*.py' ':(exclude)*/migrations/*' > "$RUNNER_TEMP/changed"
-          if [ ! -s "$RUNNER_TEMP/changed" ]; then
-            echo "変更した .py はありません"
-            exit 0
-          fi
           status=0
           xargs -0 uv run --frozen --only-group dev ruff check --output-format=github < "$RUNNER_TEMP/changed" || status=1
           xargs -0 uv run --frozen --only-group dev ruff format --check --diff < "$RUNNER_TEMP/changed" || status=1
