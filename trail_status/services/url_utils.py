@@ -8,8 +8,8 @@ ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 def sanitize_http_url(value: object) -> str:
     """http / https のURLだけを通し、それ以外は空文字を返す。
 
-    `javascript:` `data:` `vbscript:` などのスキームや、スキーム・ホストを持たない値
-    （相対パス、`www.example.com/...` 等）は空文字になる。許可リスト方式なので、
+    `javascript:` `data:` `vbscript:` などのスキームや、スキーム・ホスト名を持たない値
+    （相対パス、`www.example.com/...`、`https://:80/` 等）、不正なポートは空文字になる。許可リスト方式なので、
     大文字小文字の混在や制御文字を使った回避も通らない。
 
     Args:
@@ -23,8 +23,9 @@ def sanitize_http_url(value: object) -> str:
     url = value.strip()
     try:
         parts = urlsplit(url)
+        parts.port  # 不正なポート（範囲外・数字以外）はここでValueError
     except ValueError:
         return ""
-    if parts.scheme.lower() not in ALLOWED_URL_SCHEMES or not parts.netloc:
+    if parts.scheme.lower() not in ALLOWED_URL_SCHEMES or not parts.hostname:
         return ""
     return url
