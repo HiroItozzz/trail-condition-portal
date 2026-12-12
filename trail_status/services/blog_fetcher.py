@@ -2,9 +2,9 @@ import asyncio
 import html
 import logging
 import re
-from datetime import datetime
-from datetime import timezone as dt_timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 import feedparser
 from feedparser import FeedParserDict
@@ -37,7 +37,7 @@ class BlogFeedSchema(BaseModel):
 
 
 class BlogFetcher:
-    headers = {
+    headers: ClassVar[dict[str, str]] = {
         "User-Agent": "trail-condition-portal/1.0 (trail-info.jp; +https://github.com/HiroItozzz/trail-condition-portal)"
     }
 
@@ -69,10 +69,10 @@ class BlogFetcher:
             return response.text
         except HTTPStatusError as e:
             logger.error(f"HTTP error occurred: {e.response.status_code} for {self.url}")
-            raise e
-        except Exception as e:
+            raise
+        except Exception:
             logger.exception(f"Unexpected error fetching {self.url}")
-            raise e
+            raise
 
     @staticmethod
     def _parse_feed(xml: str) -> list[BlogFeedSchema]:
@@ -95,7 +95,7 @@ class BlogFetcher:
                 BlogFeedSchema(
                     title=entry.title,
                     summary=entry.summary,
-                    published_at=datetime(*entry.published_parsed[:6], tzinfo=dt_timezone.utc),
+                    published_at=datetime(*entry.published_parsed[:6], tzinfo=UTC),
                     url=url,
                 )
             )

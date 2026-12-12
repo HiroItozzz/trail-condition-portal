@@ -23,7 +23,7 @@ def sanitize_http_url(value: object) -> str:
     url = value.strip()
     try:
         parts = urlsplit(url)
-        parts.port  # 不正なポート（範囲外・数字以外）はここでValueError
+        _ = parts.port  # 不正なポート（範囲外・数字以外）はここでValueError
     except ValueError:
         return ""
     if parts.scheme.lower() not in ALLOWED_URL_SCHEMES or not parts.hostname:
