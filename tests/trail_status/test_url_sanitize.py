@@ -1,6 +1,7 @@
 """外部由来URL（LLM出力・RSS）のサニタイズのテスト"""
 
 import pytest
+from pydantic import ValidationError
 
 from trail_status.services.blog_fetcher import BlogFetcher
 from trail_status.services.types import ConditionSchemaAi, ConditionSchemaAiList
@@ -76,6 +77,30 @@ def test_schema_blanks_javascript_url_without_failing():
     assert bad.reference_url == ""
     assert bad.trail_name == "鴨沢ルート"
     assert good.reference_url == "https://example.com/a.pdf"
+
+
+def test_schema_blanks_too_long_url_without_failing():
+    """max_length(500)超のURLもValidationErrorにせず空文字にする（リトライを誘発しない）"""
+    long_url = "https://example.com/" + "a" * 600
+    validated = ConditionSchemaAiList.model_validate(
+        {"trail_condition_records": [_record(long_url), _record("https://example.com/a.pdf")]}
+    )
+    bad, good = validated.trail_condition_records
+    assert bad.reference_url == ""
+    assert good.reference_url == "https://example.com/a.pdf"
+
+
+def test_schema_keeps_url_at_max_length():
+    url = "https://example.com/" + "a" * (500 - len("https://example.com/"))
+    assert len(url) == 500
+    validated = ConditionSchemaAi.model_validate(_record(url))
+    assert validated.reference_url == url
+
+
+def test_schema_rejects_non_string_reference_url():
+    """文字列以外は握りつぶさず、従来どおり型エラーにする"""
+    with pytest.raises(ValidationError):
+        ConditionSchemaAi.model_validate(_record(123))
 
 
 def test_schema_default_reference_url_is_empty():
