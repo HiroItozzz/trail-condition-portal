@@ -104,6 +104,7 @@ class TrailDetailView(SideBarMixin, DetailView):
     """登山道状況個別詳細ページのビュー"""
 
     model = TrailCondition
+    queryset = TrailCondition.objects.filter(disabled=False)
     template_name = "trail_status/detail.html"
     context_object_name = "item"
 
