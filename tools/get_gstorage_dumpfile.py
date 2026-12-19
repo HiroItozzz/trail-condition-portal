@@ -5,10 +5,10 @@ from pathlib import Path
 from google.cloud import storage
 
 BUCKET_NAME = "trail-info-backup_data"
-OUTPUT_DIR = Path.cwd() / "backups"
+OUTPUT_DIR = Path(__file__).parent.parent / "backups"
 
 
-def save_blob():
+def save_blob() -> Path:
     try:
         blob = get_latest_blob(BUCKET_NAME)
         output_path = OUTPUT_DIR / blob.name.rsplit("/", 1)[-1]
@@ -24,7 +24,7 @@ def save_blob():
     return output_path
 
 
-def get_latest_blob(bucket_name):
+def get_latest_blob(bucket_name: str) -> list:
     """Lists all the blobs in the bucket."""
     # bucket_name = "your-bucket-name"
 
@@ -40,13 +40,27 @@ def get_latest_blob(bucket_name):
     return blob
 
 
-def run_pg_restore(filepath: Path):
+def run_pg_restore(filepath: Path) -> int:
     try:
         with open(filepath, "rb") as f:
             subprocess.run(
-                ["docker", "compose", "exec", "-e", "PGPASSWORD=password", "-T", "db",
-                 "pg_restore", "-U", "user", "-d", "trail_portal_dev", "--clean", "--if-exists"],
-                stdin=f
+                [
+                    "docker",
+                    "compose",
+                    "exec",
+                    "-e",
+                    "PGPASSWORD=password",
+                    "-T",
+                    "db",
+                    "pg_restore",
+                    "-U",
+                    "user",
+                    "-d",
+                    "trail_portal_dev",
+                    "--clean",
+                    "--if-exists",
+                ],
+                stdin=f,
             )
         print("Postgresコンテナのデータ復元完了")
         return 0
@@ -63,8 +77,9 @@ if __name__ == "__main__":
     exit_code = 0
     dumpfile_path: Path = save_blob()
 
-    parser = argparse.ArgumentParser(description="get postgres dumpfile from Google Cloud Storage.",
-                                     usage="python restore_db.py [--restore]")
+    parser = argparse.ArgumentParser(
+        description="get postgres dumpfile from Google Cloud Storage.", usage="python restore_db.py [--restore]"
+    )
     parser.add_argument("--restore", action="store_true")
     args = parser.parse_args()
     if args.restore:
