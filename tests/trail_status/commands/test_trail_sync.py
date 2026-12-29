@@ -45,6 +45,7 @@ DATASOURCE_TEST_DATA_BLOG = {
     "content_hash": "dummy3",
 }
 
+
 class SimpleSetup(SimpleTestCase):
     def setUp(self):
         self.command = Command()
