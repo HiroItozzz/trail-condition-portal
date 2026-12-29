@@ -126,60 +126,63 @@ class Command(BaseCommand):
     ) -> None:
         """DB保存・通知の処理"""
 
-        if isinstance(result_by_source, ResultSingle) and result_by_source.success:
-            writer = DbWriter(source_data, result_by_source)
-            writer.save_to_source()
+        match result_by_source:
+            case ResultSingle(success=True, content_changed=False | None) if not new_hash_mode:
+                DbWriter(source_data, result_by_source).save_to_source()
+                self.stdout.write(self.style.WARNING(f"コンテンツ変更なし: {source_data.name} - LLM処理スキップ"))
 
-            if not result_by_source.content_changed:
-                if not new_hash_mode:
-                    self.stdout.write(self.style.WARNING(f"コンテンツ変更なし: {source_data.name} - LLM処理スキップ"))
-                    return
-                else:
+            case ResultSingle(success=True):
+                writer = DbWriter(source_data, result_by_source)
+                writer.save_to_source()
+
+                if not result_by_source.content_changed:
                     logger.info("NEW-HASHモード: 既存データと再度照合します")
 
-            db_result = writer.persist_condition_and_usage()
+                db_result = writer.persist_condition_and_usage()
 
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"DB保存完了: {db_result['name']}\n更新: {db_result['updated']}件 - 新規作成: {db_result['created']}件 - 計: {db_result['count']}件 (コスト: ${db_result['cost']:.4f})"
-                )
-            )
-
-            # Slack/email通知を送信（ハッシュ更新検知時）
-            if db_result["updated"] > 0 or db_result["created"] > 0:
-                slack_client = SlackNotifier()
-                slack_client.send_update_notification(
-                    source_name=db_result["name"],
-                    updated_count=db_result["updated"],
-                    created_count=db_result["created"],
-                    total_count=db_result["count"],
-                    cost=db_result["cost"],
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        f"DB保存完了: {db_result['name']}\n更新: {db_result['updated']}件 - 新規作成: {db_result['created']}件 - 計: {db_result['count']}件 (コスト: ${db_result['cost']:.4f})"
+                    )
                 )
 
-                email_client = EmailNotifier()
-                email_client.send_update_notification(
-                    source_name=db_result["name"],
-                    updated_count=db_result["updated"],
-                    created_count=db_result["created"],
-                    total_count=db_result["count"],
-                    cost=db_result["cost"],
-                )
-        else:
-            # 失敗時のSlack通知
-            slack_client = SlackNotifier()
-            email_client = EmailNotifier()
-            if isinstance(result_by_source, ResultSingle):
-                error_message = result_by_source.message
-            else:
-                error_message = f"予期せぬエラー: {result_by_source}"
-            slack_client.send_error_notification(
-                source_name=source_data.name,
-                error_message=error_message,
-            )
-            email_client.send_error_notification(
-                source_name=source_data.name,
-                error_message=error_message,
-            )
+                # Slack/email通知を送信（ハッシュ更新検知時）
+                if db_result["updated"] > 0 or db_result["created"] > 0:
+                    slack_client = SlackNotifier()
+                    slack_client.send_update_notification(
+                        source_name=db_result["name"],
+                        updated_count=db_result["updated"],
+                        created_count=db_result["created"],
+                        total_count=db_result["count"],
+                        cost=db_result["cost"],
+                    )
+
+                    email_client = EmailNotifier()
+                    email_client.send_update_notification(
+                        source_name=db_result["name"],
+                        updated_count=db_result["updated"],
+                        created_count=db_result["created"],
+                        total_count=db_result["count"],
+                        cost=db_result["cost"],
+                    )
+
+            case ResultSingle(message=error_message):
+                self._notify_error(source_data, error_message)
+
+            case BaseException() as e:
+                self._notify_error(source_data, f"予期せぬエラー: {e}")
+
+    @staticmethod
+    def _notify_error(source_data: SourceSchemaSingle, error_message: str) -> None:
+        """失敗時のSlack/email通知"""
+        SlackNotifier().send_error_notification(
+            source_name=source_data.name,
+            error_message=error_message,
+        )
+        EmailNotifier().send_error_notification(
+            source_name=source_data.name,
+            error_message=error_message,
+        )
 
     @staticmethod
     def default_client_factory(config: LlmConfig) -> ConversationalAi:
@@ -205,9 +208,9 @@ class Command(BaseCommand):
         }
 
         for source_data, result in results:
-            if isinstance(result, ResultSingle) and result.success:
+            match result:
                 # コンテンツ変更なしの場合
-                if not result.content_changed:
+                case ResultSingle(success=True, content_changed=False | None):
                     summary["results"].append(
                         {
                             "source_name": source_data.name,
@@ -216,8 +219,9 @@ class Command(BaseCommand):
                         }
                     )
                     summary["skipped_count"] += 1
-                else:
-                    # 正常処理の場合
+
+                # 正常処理の場合
+                case ResultSingle(success=True):
                     conditions_count = self._get_conditions_count(result)
                     summary["results"].append(
                         {
@@ -228,36 +232,41 @@ class Command(BaseCommand):
                     )
                     summary["success_count"] += 1
                     summary["total_conditions"] += conditions_count
-            # スクレイピング失敗時
-            elif isinstance(result, ResultSingle):
-                summary["results"].append(
-                    {
-                        "source_name": source_data.name,
-                        "status": "error",
-                        "message": result.message,
-                    }
-                )
-                summary["error_count"] += 1
-            # BaseExceptionクラスだった場合
-            else:
-                summary["results"].append(
-                    {
-                        "source_name": source_data.name,
-                        "status": "error",
-                        "message": f"予期せぬエラー発生: {result}",
-                    }
-                )
-                summary["error_count"] += 1
+
+                # スクレイピング失敗時
+                case ResultSingle(message=message):
+                    summary["results"].append(
+                        {
+                            "source_name": source_data.name,
+                            "status": "error",
+                            "message": message,
+                        }
+                    )
+                    summary["error_count"] += 1
+
+                # BaseExceptionクラスだった場合
+                case BaseException() as e:
+                    summary["results"].append(
+                        {
+                            "source_name": source_data.name,
+                            "status": "error",
+                            "message": f"予期せぬエラー発生: {e}",
+                        }
+                    )
+                    summary["error_count"] += 1
 
         return summary
 
     def _get_conditions_count(self, result: ResultSingle) -> int:
         """結果からレコード数を安全に取得"""
-        if result.success:
-            trail_conditions = result.extracted_trail_conditions
-            if isinstance(trail_conditions, ConditionSchemaAiList):
-                return len(trail_conditions.trail_condition_records)
-        return 0
+        match result:
+            case ResultSingle(
+                success=True,
+                extracted_trail_conditions=ConditionSchemaAiList(trail_condition_records=records),
+            ):
+                return len(records)
+            case _:
+                return 0
 
     def print_summary(self, summary: dict[str, Any]) -> None:
         """処理結果のサマリーを表示"""
