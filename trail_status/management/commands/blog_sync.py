@@ -28,43 +28,46 @@ class Command(BaseCommand):
         now = timezone.now()
         new_records = []
         for source, result in zip(sources, results):
-            if isinstance(result, BaseException):
-                # 失敗時
-                logger.error(f"巡視ブログ{source.id}の処理でエラー発生。詳細: {result}")
+            match result:
+                case BaseException() as e:
+                    # 失敗時
+                    logger.error(f"巡視ブログ{source.id}の処理でエラー発生。詳細: {e}")
 
-                # Slack通知
-                notifier = SlackNotifier()
-                error_message = f"{source.name}のブログ取得中に予期せぬエラー。\n{str(result)}"
-                notifier.send_error_notification(
-                    source_name=source.name,
-                    error_message=error_message,
-                )
-                continue
-
-            # 各記事のURLで新規投稿を抽出
-            existing_feed_urls = set(all_exisiting_feeds.filter(source__id=source.id).values_list("url", flat=True))
-            obtained_urls = {feed.url for feed in result}
-            new_urls = obtained_urls - existing_feed_urls
-
-            # 新規情報源の判定
-            is_first_sync = not existing_feed_urls
-
-            # レコード新規作成処理
-            for feed in result:
-                if feed.url in new_urls:
-                    new_records.append(
-                        BlogFeed(
-                            source=source,
-                            created_at=now,
-                            disabled=is_first_sync,  # 初回登録は管理画面で人間が情報の有効化を行う
-                            **feed.model_dump(),
-                        )
+                    # Slack通知
+                    notifier = SlackNotifier()
+                    error_message = f"{source.name}のブログ取得中に予期せぬエラー。\n{e!s}"
+                    notifier.send_error_notification(
+                        source_name=source.name,
+                        error_message=error_message,
                     )
 
-            if new_urls:
-                logger.info(f"新規作成予定: {source.name} - {len(new_urls)}件")
-            else:
-                logger.info(f"{source.name}: ブログ更新なし")
+                case list() as feeds:
+                    # 各記事のURLで新規投稿を抽出
+                    existing_feed_urls = set(
+                        all_exisiting_feeds.filter(source__id=source.id).values_list("url", flat=True)
+                    )
+                    obtained_urls = {feed.url for feed in feeds}
+                    new_urls = obtained_urls - existing_feed_urls
+
+                    # 新規情報源の判定
+                    is_first_sync = not existing_feed_urls
+
+                    # レコード新規作成処理
+                    for feed in feeds:
+                        if feed.url in new_urls:
+                            new_records.append(
+                                BlogFeed(
+                                    source=source,
+                                    created_at=now,
+                                    disabled=is_first_sync,  # 初回登録は管理画面で人間が情報の有効化を行う
+                                    **feed.model_dump(),
+                                )
+                            )
+
+                    if new_urls:
+                        logger.info(f"新規作成予定: {source.name} - {len(new_urls)}件")
+                    else:
+                        logger.info(f"{source.name}: ブログ更新なし")
 
         BlogFeed.objects.bulk_create(new_records)
 
