@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
 
 from trail_status.management.commands.trail_sync import Command
@@ -84,7 +85,7 @@ class TestHandle(SimpleSetup):
         mock_setup.assert_called_once_with(None)
         mock_pipeline.run.assert_called_once()
         mock_process.assert_called_once_with(*self.pipeline_results[0], new_hash_mode=False)
-        mock_generate.assert_called_once_with(self.pipeline_results)
+        mock_generate.assert_called_once_with(self.pipeline_results, {})
         mock_print.assert_called_once()
 
     def test_main_dry_run(self, mock_setup, MockPipeline, mock_process, mock_generate, mock_print):
@@ -102,7 +103,7 @@ class TestHandle(SimpleSetup):
         # それ以外は通常処理
         mock_setup.assert_called_once_with(None)
         mock_pipeline.run.assert_called_once()
-        mock_generate.assert_called_once_with(self.pipeline_results)
+        mock_generate.assert_called_once_with(self.pipeline_results, {})
         mock_print.assert_called_once()
 
 
@@ -295,3 +296,35 @@ class TestProcessResultHashOrder(SimpleSetup):
 
         writer.save_to_source.assert_called_once()
         writer.persist_condition_and_usage.assert_not_called()
+
+
+@patch("trail_status.management.commands.trail_sync.EmailNotifier")
+@patch("trail_status.management.commands.trail_sync.SlackNotifier")
+@patch("trail_status.management.commands.trail_sync.Command.print_summary")
+@patch("trail_status.management.commands.trail_sync.Command.generate_summary")
+@patch("trail_status.management.commands.trail_sync.Command.process_result")
+@patch("trail_status.management.commands.trail_sync.AiPipeline")
+@patch("trail_status.management.commands.trail_sync.Command.setup_data_source")
+class TestHandleProcessResultFailure(SimpleSetup):
+    """1情報源の保存失敗で後続が止まらないことの検証"""
+
+    def test_continues_after_process_result_error(
+        self, mock_setup, MockPipeline, mock_process, mock_generate, mock_print, MockSlack, MockEmail
+    ):
+        sources = [
+            SourceSchemaSingle(id=1, name="dummy1", url1="dummyurl1", prompt_file=PromptFile()),
+            SourceSchemaSingle(id=2, name="dummy2", url1="dummyurl2", prompt_file=PromptFile()),
+        ]
+        results = [(s, ResultSingle(success=True, message="ok")) for s in sources]
+        mock_setup.return_value = sources
+        MockPipeline.return_value.run = AsyncMock(return_value=results)
+        mock_process.side_effect = [RuntimeError("db error"), None]
+
+        with pytest.raises(CommandError):
+            self.command.handle(dry_run=False, new_hash=False)
+
+        assert mock_process.call_count == 2
+        MockSlack.return_value.send_error_notification.assert_called_once()
+        MockEmail.return_value.send_error_notification.assert_called_once()
+        mock_generate.assert_called_once_with(results, {1: "db error"})
+        mock_print.assert_called_once()
