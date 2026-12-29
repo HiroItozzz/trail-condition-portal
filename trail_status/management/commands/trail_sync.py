@@ -139,10 +139,6 @@ class Command(BaseCommand):
 
                 db_result = writer.persist_condition_and_usage()
 
-                # DB反映が成功してからハッシュを進める。
-                # 先に進めると、保存失敗時に次回「変更なし」と判定され取りこぼす。
-                writer.save_to_source()
-
                 self.stdout.write(
                     self.style.SUCCESS(
                         f"DB保存完了: {db_result['name']}\n更新: {db_result['updated']}件 - 新規作成: {db_result['created']}件 - 計: {db_result['count']}件 (コスト: ${db_result['cost']:.4f})"
@@ -168,6 +164,10 @@ class Command(BaseCommand):
                         total_count=db_result["count"],
                         cost=db_result["cost"],
                     )
+
+                # DB反映と通知が成功してからハッシュを進める。
+                # 先に進めると、保存失敗時に次回「変更なし」と判定され取りこぼす。
+                writer.save_to_source()
 
             case ResultSingle(message=error_message):
                 self._notify_error(source_data, error_message)
