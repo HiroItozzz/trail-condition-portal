@@ -165,10 +165,6 @@ class Command(BaseCommand):
                         cost=db_result["cost"],
                     )
 
-                # DB反映と通知が成功してからハッシュを進める。
-                # 先に進めると、保存失敗時に次回「変更なし」と判定され取りこぼす。
-                writer.save_to_source()
-
             case ResultSingle(message=error_message):
                 self._notify_error(source_data, error_message)
 

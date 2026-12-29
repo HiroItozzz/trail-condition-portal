@@ -175,8 +175,8 @@ class TestProcessResult(SimpleSetup):
 
         self.command.process_result(self.source_schema, self.result_by_source, new_hash_mode=None)
 
-        # 保存呼び出し+スラック通知
-        mock_writer.save_to_source.assert_called_once()
+        # 保存呼び出し+スラック通知（ハッシュ確定はpersist内のトランザクションで行う）
+        mock_writer.save_to_source.assert_not_called()
         mock_writer.persist_condition_and_usage.assert_called_once()
         mock_notifier.send_update_notification.assert_called_once()
 
@@ -257,7 +257,9 @@ class TestProcessResultHashOrder(SimpleSetup):
         self.source = SourceSchemaSingle(id=1, name="dummy", url1="dummyurl", prompt_file=PromptFile())
 
     @patch("trail_status.management.commands.trail_sync.DbWriter")
-    def test_save_to_source_after_persist(self, MockWriter):
+    def test_hash_committed_inside_persist(self, MockWriter):
+        # ハッシュ確定は persist_condition_and_usage のトランザクション内で行うため、
+        # process_result から save_to_source は呼ばない
         writer = MockWriter.return_value
         writer.persist_condition_and_usage.return_value = {
             "name": "dummy",
@@ -270,8 +272,8 @@ class TestProcessResultHashOrder(SimpleSetup):
 
         self.command.process_result(self.source, result, new_hash_mode=False)
 
-        calls = [c[0] for c in writer.method_calls]
-        assert calls.index("persist_condition_and_usage") < calls.index("save_to_source")
+        writer.persist_condition_and_usage.assert_called_once()
+        writer.save_to_source.assert_not_called()
 
     @patch("trail_status.management.commands.trail_sync.DbWriter")
     def test_hash_not_advanced_when_persist_fails(self, MockWriter):
