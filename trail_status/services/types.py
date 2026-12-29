@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..models import AreaName, StatusType
 from .url_utils import sanitize_http_url
@@ -93,6 +93,28 @@ class ConditionSchemaAi(BaseModel):
         if v.strip() and not sanitized:
             logger.warning("reference_urlを破棄しました（http/https以外・不正・長すぎる）: %r", v[:100])
         return sanitized
+
+    @model_validator(mode="after")
+    def drop_resolved_at_before_reported_at(self) -> ConditionSchemaAi:
+        """報告日より前の解消日は破棄する。
+
+        解消が報告より前になることはないため、LLMが年を取り違えた
+        （例: 年末年始規制の終了「1月1日」を2021年と抽出）と判断できる。
+        誤った過去日付を保存すると一覧の「解消済みを除外」フィルタで
+        未解消の情報まで隠れてしまうため、推測で年を書き換えず None にする。
+        例外は投げない（1件の不正日付で応答全体が不合格になり
+        リトライされるのを避ける。reference_url のサニタイズと同じ方針）。
+        reported_at が無い場合は判断材料がないためそのまま保持する。
+        """
+        if self.reported_at is not None and self.resolved_at is not None and self.resolved_at < self.reported_at:
+            logger.warning(
+                "報告日より前の解消日を破棄しました: reported_at=%s resolved_at=%s trail_name=%r",
+                self.reported_at,
+                self.resolved_at,
+                self.trail_name,
+            )
+            self.resolved_at = None
+        return self
 
 
 class ConditionSchemaAiList(BaseModel):
