@@ -2,7 +2,7 @@ import asyncio
 import logging
 from typing import Any
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from trail_status.models import DataSource
 from trail_status.services.db_writer import DbWriter
@@ -74,13 +74,31 @@ class Command(BaseCommand):
         all_source_results: UpdatedDataList = asyncio.run(processor.run())
 
         # ───────── Step4 DB保存・スラック通知（同期処理） ─────────
+        save_failures: dict[int, str] = {}
         if not dry_run:
             for source_data, result_by_source in all_source_results:
-                self.process_result(source_data, result_by_source, new_hash_mode=new_hash_mode)
+                try:
+                    self.process_result(source_data, result_by_source, new_hash_mode=new_hash_mode)
+                except Exception as e:
+                    save_failures[source_data.id] = str(e)
+                    # 1情報源の保存失敗で後続の情報源まで止めない
+                    logger.exception(f"DB保存処理でエラー発生: {source_data.name}")
+                    error_message = f"DB保存処理でエラー発生: {e}"
+                    SlackNotifier().send_error_notification(
+                        source_name=source_data.name,
+                        error_message=error_message,
+                    )
+                    EmailNotifier().send_error_notification(
+                        source_name=source_data.name,
+                        error_message=error_message,
+                    )
 
         # ───────── Step5 結果サマリーをコンソールに表示 ─────────
-        summary = self.generate_summary(all_source_results)
+        summary = self.generate_summary(all_source_results, save_failures)
         self.print_summary(summary)
+
+        if save_failures:
+            raise CommandError(f"DB保存に失敗した情報源があります: {len(save_failures)}件")
 
     def setup_data_source(self, source_id: int | None) -> list[SourceSchemaSingle] | None:
         """処理対象の情報源をDBから取得"""
@@ -197,7 +215,7 @@ class Command(BaseCommand):
             raise ValueError(f"サポートされていないモデル: {config.model}")
         return ai_client
 
-    def generate_summary(self, results: UpdatedDataList) -> dict[str, Any]:
+    def generate_summary(self, results: UpdatedDataList, save_failures: dict[int, str] | None = None) -> dict[str, Any]:
         """処理結果のサマリーを生成"""
         summary: dict[str, Any] = {
             "results": [],
@@ -208,6 +226,17 @@ class Command(BaseCommand):
         }
 
         for source_data, result in results:
+            if save_failures and source_data.id in save_failures:
+                summary["results"].append(
+                    {
+                        "source_name": source_data.name,
+                        "status": "error",
+                        "message": f"DB保存処理でエラー発生: {save_failures[source_data.id]}",
+                    }
+                )
+                summary["error_count"] += 1
+                continue
+
             match result:
                 # コンテンツ変更なしの場合
                 case ResultSingle(success=True, content_changed=False | None):
