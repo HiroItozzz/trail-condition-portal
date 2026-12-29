@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
 
 from trail_status.management.commands.trail_sync import Command
@@ -84,7 +85,7 @@ class TestHandle(SimpleSetup):
         mock_setup.assert_called_once_with(None)
         mock_pipeline.run.assert_called_once()
         mock_process.assert_called_once_with(*self.pipeline_results[0], new_hash_mode=False)
-        mock_generate.assert_called_once_with(self.pipeline_results)
+        mock_generate.assert_called_once_with(self.pipeline_results, {})
         mock_print.assert_called_once()
 
     def test_main_dry_run(self, mock_setup, MockPipeline, mock_process, mock_generate, mock_print):
@@ -102,7 +103,7 @@ class TestHandle(SimpleSetup):
         # それ以外は通常処理
         mock_setup.assert_called_once_with(None)
         mock_pipeline.run.assert_called_once()
-        mock_generate.assert_called_once_with(self.pipeline_results)
+        mock_generate.assert_called_once_with(self.pipeline_results, {})
         mock_print.assert_called_once()
 
 
@@ -271,10 +272,11 @@ class TestHandleProcessResultFailure(SimpleSetup):
         MockPipeline.return_value.run = AsyncMock(return_value=results)
         mock_process.side_effect = [RuntimeError("db error"), None]
 
-        self.command.handle(dry_run=False, new_hash=False)
+        with pytest.raises(CommandError):
+            self.command.handle(dry_run=False, new_hash=False)
 
         assert mock_process.call_count == 2
         MockSlack.return_value.send_error_notification.assert_called_once()
         MockEmail.return_value.send_error_notification.assert_called_once()
-        mock_generate.assert_called_once_with(results)
+        mock_generate.assert_called_once_with(results, {1: "db error"})
         mock_print.assert_called_once()
