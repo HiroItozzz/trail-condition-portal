@@ -133,12 +133,15 @@ class Command(BaseCommand):
 
             case ResultSingle(success=True):
                 writer = DbWriter(source_data, result_by_source)
-                writer.save_to_source()
 
                 if not result_by_source.content_changed:
                     logger.info("NEW-HASHモード: 既存データと再度照合します")
 
                 db_result = writer.persist_condition_and_usage()
+
+                # DB反映が成功してからハッシュを進める。
+                # 先に進めると、保存失敗時に次回「変更なし」と判定され取りこぼす。
+                writer.save_to_source()
 
                 self.stdout.write(
                     self.style.SUCCESS(

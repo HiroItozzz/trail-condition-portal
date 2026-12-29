@@ -246,3 +246,49 @@ def test_parser(capsys):
 
     assert exc_info.value.code == 0
     assert all(a in out for a in expected_args)
+
+
+class TestProcessResultHashOrder(SimpleSetup):
+    """ハッシュ確定がDB反映の後であることの検証"""
+
+    def setUp(self):
+        super().setUp()
+        self.source = SourceSchemaSingle(id=1, name="dummy", url1="dummyurl", prompt_file=PromptFile())
+
+    @patch("trail_status.management.commands.trail_sync.DbWriter")
+    def test_save_to_source_after_persist(self, MockWriter):
+        writer = MockWriter.return_value
+        writer.persist_condition_and_usage.return_value = {
+            "name": "dummy",
+            "updated": 0,
+            "created": 0,
+            "count": 0,
+            "cost": 0.0,
+        }
+        result = ResultSingle(success=True, message="ok", content_changed=True)
+
+        self.command.process_result(self.source, result, new_hash_mode=False)
+
+        calls = [c[0] for c in writer.method_calls]
+        assert calls.index("persist_condition_and_usage") < calls.index("save_to_source")
+
+    @patch("trail_status.management.commands.trail_sync.DbWriter")
+    def test_hash_not_advanced_when_persist_fails(self, MockWriter):
+        writer = MockWriter.return_value
+        writer.persist_condition_and_usage.side_effect = RuntimeError("db error")
+        result = ResultSingle(success=True, message="ok", content_changed=True)
+
+        with pytest.raises(RuntimeError):
+            self.command.process_result(self.source, result, new_hash_mode=False)
+
+        writer.save_to_source.assert_not_called()
+
+    @patch("trail_status.management.commands.trail_sync.DbWriter")
+    def test_unchanged_updates_last_checked_only(self, MockWriter):
+        writer = MockWriter.return_value
+        result = ResultSingle(success=True, message="ok", content_changed=False)
+
+        self.command.process_result(self.source, result, new_hash_mode=False)
+
+        writer.save_to_source.assert_called_once()
+        writer.persist_condition_and_usage.assert_not_called()
