@@ -76,7 +76,20 @@ class Command(BaseCommand):
         # ───────── Step4 DB保存・スラック通知（同期処理） ─────────
         if not dry_run:
             for source_data, result_by_source in all_source_results:
-                self.process_result(source_data, result_by_source, new_hash_mode=new_hash_mode)
+                try:
+                    self.process_result(source_data, result_by_source, new_hash_mode=new_hash_mode)
+                except Exception as e:
+                    # 1情報源の保存失敗で後続の情報源まで止めない
+                    logger.exception(f"DB保存処理でエラー発生: {source_data.name}")
+                    error_message = f"DB保存処理でエラー発生: {e}"
+                    SlackNotifier().send_error_notification(
+                        source_name=source_data.name,
+                        error_message=error_message,
+                    )
+                    EmailNotifier().send_error_notification(
+                        source_name=source_data.name,
+                        error_message=error_message,
+                    )
 
         # ───────── Step5 結果サマリーをコンソールに表示 ─────────
         summary = self.generate_summary(all_source_results)

@@ -246,3 +246,34 @@ def test_parser(capsys):
 
     assert exc_info.value.code == 0
     assert all(a in out for a in expected_args)
+
+
+@patch("trail_status.management.commands.trail_sync.EmailNotifier")
+@patch("trail_status.management.commands.trail_sync.SlackNotifier")
+@patch("trail_status.management.commands.trail_sync.Command.print_summary")
+@patch("trail_status.management.commands.trail_sync.Command.generate_summary")
+@patch("trail_status.management.commands.trail_sync.Command.process_result")
+@patch("trail_status.management.commands.trail_sync.AiPipeline")
+@patch("trail_status.management.commands.trail_sync.Command.setup_data_source")
+class TestHandleProcessResultFailure(SimpleSetup):
+    """1情報源の保存失敗で後続が止まらないことの検証"""
+
+    def test_continues_after_process_result_error(
+        self, mock_setup, MockPipeline, mock_process, mock_generate, mock_print, MockSlack, MockEmail
+    ):
+        sources = [
+            SourceSchemaSingle(id=1, name="dummy1", url1="dummyurl1", prompt_file=PromptFile()),
+            SourceSchemaSingle(id=2, name="dummy2", url1="dummyurl2", prompt_file=PromptFile()),
+        ]
+        results = [(s, ResultSingle(success=True, message="ok")) for s in sources]
+        mock_setup.return_value = sources
+        MockPipeline.return_value.run = AsyncMock(return_value=results)
+        mock_process.side_effect = [RuntimeError("db error"), None]
+
+        self.command.handle(dry_run=False, new_hash=False)
+
+        assert mock_process.call_count == 2
+        MockSlack.return_value.send_error_notification.assert_called_once()
+        MockEmail.return_value.send_error_notification.assert_called_once()
+        mock_generate.assert_called_once_with(results)
+        mock_print.assert_called_once()
