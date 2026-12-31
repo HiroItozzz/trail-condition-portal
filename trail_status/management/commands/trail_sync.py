@@ -151,7 +151,6 @@ class Command(BaseCommand):
 
             case ResultSingle(success=True):
                 writer = DbWriter(source_data, result_by_source)
-                writer.save_to_source()
 
                 if not result_by_source.content_changed:
                     logger.info("NEW-HASHモード: 既存データと再度照合します")

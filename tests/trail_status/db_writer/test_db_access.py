@@ -115,12 +115,17 @@ class TestPersistConditionAndUsage:
         result = ResultSingle(
             success=True,
             message="OK",
+            content_changed=True,
+            new_hash="new",
             extracted_trail_conditions=ConditionSchemaAiList(trail_condition_records=records),
             stats=stats,
             config=config,
         )
 
         ret = DbWriter(source_schema, result).persist_condition_and_usage()
+
+        data_source.refresh_from_db()
+        assert data_source.content_hash == "new"
 
         conditions = list(TrailCondition.objects.filter(source=data_source))
         assert len(conditions) == 2
@@ -211,6 +216,8 @@ class TestPersistConditionAndUsage:
         result = ResultSingle(
             success=True,
             message="OK",
+            content_changed=True,
+            new_hash="new",
             extracted_trail_conditions=ConditionSchemaAiList(trail_condition_records=records),
             stats=stats,
             config=config,
@@ -221,3 +228,5 @@ class TestPersistConditionAndUsage:
 
         assert TrailCondition.objects.filter(source=data_source).count() == 0
         assert LlmUsage.objects.filter(source=data_source).count() == 0
+        data_source.refresh_from_db()
+        assert data_source.content_hash == "old"

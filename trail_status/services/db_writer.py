@@ -106,10 +106,12 @@ class DbWriter:
         # DB同期とLLM使用履歴記録
         llm_stats: LlmStats = self.result.stats
 
-        # 保存
+        # 保存。情報源のハッシュ確定も同じトランザクションに入れ、
+        # レコードだけ保存されてハッシュが進まない（再試行で重複する）状態を防ぐ
         with transaction.atomic():
             updated_count, created_count = self._commit_trail_condition(to_update, to_create)
             self._commit_llm_usage(llm_stats, len(internal_data_list))
+            self.save_to_source()
 
         logger.info(
             f"DB保存完了: {self.source_schema_single.name} - {len(internal_data_list)}件 (コスト: ${llm_stats.total_fee:.4f})"
@@ -221,7 +223,7 @@ class DbWriter:
         is_first_sync = len(existing_record_list) == 0
 
         # ステップ1: 候補レコードを取得（disabled==Falseのみで絞る）
-        candidates = list(record for record in existing_record_list if not record.disabled)
+        candidates = [record for record in existing_record_list if not record.disabled]
 
         # ステップ2: 候補レコード×AI出力レコードを総当りで類似度計算
         for ai_idx, ai_record in enumerate(ai_record_list):
@@ -403,7 +405,7 @@ class DbWriter:
 
         return base_score
 
-    @lru_cache
+    @lru_cache  # noqa: B019 -- DbWriterは情報源ごとに生成され、プロセスも短命なため許容
     def decompose_text(self, text: str, noun_only: bool = False) -> str:
         """テキストの形態素解析をしトークンごとに分かち書きした文字列を返却
 
